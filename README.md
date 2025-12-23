@@ -1,110 +1,174 @@
-# FHEVM Hardhat Template
+# ZaQuest
 
-A Hardhat-based template for developing Fully Homomorphic Encryption (FHE) enabled Solidity smart contracts using the
-FHEVM protocol by Zama.
+ZaQuest is an encrypted, on-chain questionnaire for blockchain knowledge checks. Participants submit answers that are
+encrypted in the browser using Zama FHE and tallied on-chain without revealing individual choices. Results are disclosed
+per question only when explicitly requested, preserving privacy while keeping the process verifiable.
 
-## Quick Start
+## Overview
+- Scope: 5 fixed questions, each with 2-4 options, focused on blockchain fundamentals.
+- Privacy: all answers and counts are encrypted end-to-end; only requested questions become publicly decryptable.
+- Integrity: counts are computed on-chain with FHE, preventing tampering or off-chain manipulation.
+- UX: a simple two-tab interface (Submit / Results) built for Sepolia.
 
-For detailed instructions see:
-[FHEVM Hardhat Quick Start Tutorial](https://docs.zama.ai/protocol/solidity-guides/getting-started/quick-start-tutorial)
+## Problem This Solves
+Traditional surveys leak user choices or require a trusted server to tally results. ZaQuest replaces that trust with
+cryptographic guarantees:
+- Individual answers stay private while still contributing to aggregate counts.
+- Anyone can request results for a specific question without accessing raw answers.
+- The on-chain state is the single source of truth for tallies.
 
-### Prerequisites
+## Key Advantages
+- End-to-end privacy: answers are encrypted client-side and never appear in plaintext on-chain.
+- Verifiable aggregation: encrypted counters live in the smart contract and are updated homomorphically.
+- Selective disclosure: results are published per question, not globally.
+- Minimal trust assumptions: no admin key, no centralized tally server, no off-chain storage.
+- Clear separation of concerns: contract handles privacy and tallying; frontend handles UX and encryption.
 
-- **Node.js**: Version 20 or higher
-- **npm or yarn/pnpm**: Package manager
+## Tech Stack
+- Smart contracts: Solidity + Hardhat + hardhat-deploy
+- FHE: Zama FHEVM libraries and relayer SDK
+- Frontend: React + Vite + RainbowKit + wagmi + viem + ethers
+- Language: TypeScript across client and tooling
 
-### Installation
+## Repository Layout
+- `contracts/` smart contracts
+- `deploy/` deployment scripts (hardhat-deploy)
+- `tasks/` custom Hardhat tasks
+- `test/` unit and Sepolia integration tests
+- `deployments/` deployed contract artifacts and ABI (per network)
+- `app/` React frontend (no env vars, no local storage)
 
-1. **Install dependencies**
+## Smart Contract Design
+The core contract is `ZaQuest.sol` in `contracts/ZaQuest.sol`. It implements:
+- `QUESTION_COUNT = 5` and `MAX_OPTIONS = 4`
+- A fixed option count per question:
+  - Q0: 4 options
+  - Q1: 3 options
+  - Q2: 2 options
+  - Q3: 4 options
+  - Q4: 3 options
+- Encrypted counters: `euint32[MAX_OPTIONS][QUESTION_COUNT]` for per-option counts
+- One submission per address: `hasSubmitted(address)` gate
 
-   ```bash
-   npm install
-   ```
+### Key Functions
+- `submitAnswers(q0..q4, inputProof)`
+  - Accepts encrypted inputs, increments encrypted counters, and locks the sender.
+- `getEncryptedCounts(questionId)`
+  - Returns encrypted handles for all options of a question.
+- `makeQuestionResultsPublic(questionId)`
+  - Marks that question as publicly decryptable via Zama relayer.
+- `isQuestionPublic(questionId)`
+  - Indicates whether a question can be publicly decrypted.
+- `optionCount(questionId)`
+  - Returns the number of options for the question.
 
-2. **Set up environment variables**
+## Privacy and Data Flow
+1. User selects answers in the UI.
+2. Browser encrypts each answer with Zama FHE.
+3. Encrypted answers are sent to `submitAnswers`.
+4. Contract updates encrypted counters homomorphically.
+5. Anyone may call `makeQuestionResultsPublic(questionId)`.
+6. The Zama relayer publicly decrypts only those counters.
+7. UI shows decrypted counts for the selected question.
 
-   ```bash
-   npx hardhat vars set MNEMONIC
+## Frontend Behavior
+- Two tabs: Submit (encrypted answers) and Results (per-question decryption).
+- Sepolia-only network: the UI expects Sepolia and does not use localhost.
+- Reads with viem, writes with ethers.
+- No local storage and no frontend environment variables.
+- Contract configuration is static in `app/src/config/contracts.ts`.
 
-   # Set your Infura API key for network access
-   npx hardhat vars set INFURA_API_KEY
+## Setup
+Requirements:
+- Node.js >= 20
+- npm >= 7
 
-   # Optional: Set Etherscan API key for contract verification
-   npx hardhat vars set ETHERSCAN_API_KEY
-   ```
-
-3. **Compile and test**
-
-   ```bash
-   npm run compile
-   npm run test
-   ```
-
-4. **Deploy to local network**
-
-   ```bash
-   # Start a local FHEVM-ready node
-   npx hardhat node
-   # Deploy to local network
-   npx hardhat deploy --network localhost
-   ```
-
-5. **Deploy to Sepolia Testnet**
-
-   ```bash
-   # Deploy to Sepolia
-   npx hardhat deploy --network sepolia
-   # Verify contract on Etherscan
-   npx hardhat verify --network sepolia <CONTRACT_ADDRESS>
-   ```
-
-6. **Test on Sepolia Testnet**
-
-   ```bash
-   # Once deployed, you can run a simple test on Sepolia.
-   npx hardhat test --network sepolia
-   ```
-
-## 📁 Project Structure
-
+Install dependencies:
+```bash
+npm install
 ```
-fhevm-hardhat-template/
-├── contracts/           # Smart contract source files
-│   └── FHECounter.sol   # Example FHE counter contract
-├── deploy/              # Deployment scripts
-├── tasks/               # Hardhat custom tasks
-├── test/                # Test files
-├── hardhat.config.ts    # Hardhat configuration
-└── package.json         # Dependencies and scripts
+```bash
+cd app && npm install
 ```
 
-## 📜 Available Scripts
+## Compile and Test (Local FHEVM Mock)
+```bash
+npm run compile
+npm run test
+```
 
-| Script             | Description              |
-| ------------------ | ------------------------ |
-| `npm run compile`  | Compile all contracts    |
-| `npm run test`     | Run all tests            |
-| `npm run coverage` | Generate coverage report |
-| `npm run lint`     | Run linting checks       |
-| `npm run clean`    | Clean build artifacts    |
+## Local Chain (Contracts Only)
+The local chain is for contract testing and task execution. The frontend is Sepolia-only.
+```bash
+npm run chain
+npm run deploy:localhost
+```
 
-## 📚 Documentation
+## Deploy to Sepolia
+Create `.env` in the repository root with:
+- `PRIVATE_KEY` (no mnemonic)
+- `INFURA_API_KEY`
 
-- [FHEVM Documentation](https://docs.zama.ai/fhevm)
-- [FHEVM Hardhat Setup Guide](https://docs.zama.ai/protocol/solidity-guides/getting-started/setup)
-- [FHEVM Testing Guide](https://docs.zama.ai/protocol/solidity-guides/development-guide/hardhat/write_test)
-- [FHEVM Hardhat Plugin](https://docs.zama.ai/protocol/solidity-guides/development-guide/hardhat)
+Then deploy:
+```bash
+npm run deploy:sepolia
+```
 
-## 📄 License
+Optional verify:
+```bash
+npm run verify:sepolia -- <CONTRACT_ADDRESS>
+```
 
-This project is licensed under the BSD-3-Clause-Clear License. See the [LICENSE](LICENSE) file for details.
+## Frontend Configuration (Required)
+The frontend must use the deployed ABI and address:
+1. Copy the ABI from `deployments/sepolia/ZaQuest.json`.
+2. Paste it into `app/src/config/contracts.ts` as `CONTRACT_ABI`.
+3. Set `CONTRACT_ADDRESS` to the deployed address.
 
-## 🆘 Support
+This project avoids frontend environment variables by design.
 
-- **GitHub Issues**: [Report bugs or request features](https://github.com/zama-ai/fhevm/issues)
-- **Documentation**: [FHEVM Docs](https://docs.zama.ai)
-- **Community**: [Zama Discord](https://discord.gg/zama)
+## Run the Frontend
+```bash
+cd app && npm run dev
+```
 
----
+## Hardhat Tasks
+- Print deployed address:
+  ```bash
+  npx hardhat task:zaquest:address --network sepolia
+  ```
+- Submit encrypted answers:
+  ```bash
+  npx hardhat task:zaquest:submit --network sepolia --q0 0 --q1 1 --q2 0 --q3 2 --q4 1
+  ```
+- Make a question public:
+  ```bash
+  npx hardhat task:zaquest:make-public --network sepolia --question 0
+  ```
+- Public decrypt counts (Sepolia only):
+  ```bash
+  npx hardhat task:zaquest:public-decrypt --network sepolia --question 0
+  ```
 
-**Built with ❤️ by the Zama team**
+## Testing on Sepolia
+```bash
+npm run test:sepolia
+```
+Note: Sepolia tests assume the contract is already deployed.
+
+## Limitations
+- Question set and option counts are fixed in the contract.
+- One submission per address; no edit or revoke flow.
+- Results are disclosed per question only after an explicit request.
+- No admin controls; any address can request public results.
+- UI targets Sepolia only.
+
+## Future Roadmap
+- Multiple questionnaires with dynamic question sets.
+- Role-based publication policies (optional governance).
+- Batch submissions and batched decryption requests.
+- Result provenance metadata and analytics views.
+- Improved UX for retry states and long confirmations.
+
+## License
+BSD-3-Clause-Clear. See `LICENSE`.
